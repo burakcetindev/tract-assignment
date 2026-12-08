@@ -1,0 +1,9 @@
+.venv/
+.state/
+__pycache__/
+.ruff_cache/
+node_modules/
+web/dist/
+CHANGELOG_PENDING.md
+TRACT-submission.zip
+/assignment/TRACT_Senior_Data_Engineer_Take-home_Assignment.pdf
