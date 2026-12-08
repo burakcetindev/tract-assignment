@@ -5,6 +5,7 @@ import logging
 import os
 import time
 from datetime import date
+from http.client import HTTPException
 from sqlite3 import Connection
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -69,21 +70,30 @@ class LabourSource:
                 with urlopen(request, timeout=2) as response:
                     return "matched", self._validate(json.load(response), day)
             except HTTPError as error:
-                if error.code == 404:
-                    return "unmatched", None
-                if error.code == 429:
-                    retry_after = error.headers.get("Retry-After", "")
-                    if (
-                        not attempt
-                        and retry_after.isascii()
-                        and retry_after.isdecimal()
-                    ):
+                with error:
+                    if error.code == 404:
+                        return "unmatched", None
+                    if error.code == 429:
+                        retry_after = error.headers.get("Retry-After", "")
+                        if (
+                            attempt
+                            or not retry_after.isascii()
+                            or not retry_after.isdecimal()
+                        ):
+                            return "rate_limited", None
+                        if len(retry_after) > 3 or int(retry_after) > 2:
+                            return "rate_limited", None
                         delay = max(delay, int(retry_after))
-                    if attempt or not retry_after.isdecimal() or delay > 2:
-                        return "rate_limited", None
-                elif error.code not in {500, 502, 503, 504}:
-                    return "unavailable", None
-            except (URLError, TimeoutError, ValueError, TypeError, KeyError) as error:
+                    elif error.code not in {500, 502, 503, 504}:
+                        return "unavailable", None
+            except (
+                URLError,
+                HTTPException,
+                TimeoutError,
+                ValueError,
+                TypeError,
+                KeyError,
+            ) as error:
                 LOG.debug("Labour response failed validation or transport: %s", error)
             if not attempt:
                 time.sleep(delay)
