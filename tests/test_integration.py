@@ -186,6 +186,7 @@ class TestFairToy(unittest.TestCase):
         self._drop(
             "02-late.csv",
             f"X2,FAC-0001,{self._day(-10)},clear\n"
+            f"X1,fac-0001,{recent},confirmed\n"
             f"X1,FAC-0001,{recent},clear\nX3,BAD,{recent},clear\n"
             f"X4,FAC-0002,{self._day(1)},confirmed\n",
         )
