@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import psycopg
 
-from src.operational import connection
+from src.operational import SupplierFlags
 from src.reports import PublishedReports
 
 LOG = logging.getLogger(__name__)
@@ -36,7 +36,10 @@ class ProductHandler(BaseHTTPRequestHandler):
                 )
             elif route.path == "/api/flags" and params.get("supplier"):
                 supplier = params["supplier"]
-                result = {"supplier_id": supplier, "flagged": self._flag(supplier)}
+                result = {
+                    "supplier_id": supplier,
+                    "flagged": SupplierFlags().get(supplier),
+                }
             else:
                 self._send(
                     HTTPStatus.NOT_FOUND, {"error": "Unknown route or missing supplier"}
@@ -53,18 +56,6 @@ class ProductHandler(BaseHTTPRequestHandler):
                 HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Data source unavailable"}
             )
 
-    def _flag(self, supplier: str) -> bool:
-        with connection() as db:
-            flag = db.execute(
-                """SELECT EXISTS (
-                    SELECT 1 FROM supplier_flags AS flag WHERE flag.supplier_id = supplier.supplier_id
-                ) FROM suppliers AS supplier WHERE supplier.supplier_id = %s""",
-                (supplier,),
-            ).fetchone()
-        if flag is None:
-            raise LookupError("Unknown supplier")
-        return flag[0]
-
     def do_POST(self) -> None:
         """Set or clear a global demo supplier flag from a small JSON body."""
         if self.path != "/api/flags":
@@ -78,7 +69,7 @@ class ProductHandler(BaseHTTPRequestHandler):
             supplier, flagged = body["supplier_id"], body["flagged"]
             if not isinstance(supplier, str) or type(flagged) is not bool:
                 raise ValueError("Invalid flag")
-            self._set_flag(supplier, flagged)
+            SupplierFlags().set(supplier, flagged)
         except (ValueError, KeyError, TypeError):
             self._send(
                 HTTPStatus.BAD_REQUEST,
@@ -94,22 +85,6 @@ class ProductHandler(BaseHTTPRequestHandler):
             )
         else:
             self._send(HTTPStatus.OK, {"supplier_id": supplier, "flagged": flagged})
-
-    def _set_flag(self, supplier: str, flagged: bool) -> None:
-        with connection() as db:
-            if not db.execute(
-                "SELECT 1 FROM suppliers WHERE supplier_id = %s", (supplier,)
-            ).fetchone():
-                raise LookupError(supplier)
-            if flagged:
-                db.execute(
-                    "INSERT INTO supplier_flags (supplier_id) VALUES (%s) ON CONFLICT DO NOTHING",
-                    (supplier,),
-                )
-            else:
-                db.execute(
-                    "DELETE FROM supplier_flags WHERE supplier_id = %s", (supplier,)
-                )
 
     def _send(self, status: HTTPStatus, body: dict) -> None:
         data = json.dumps(body).encode()

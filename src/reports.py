@@ -2,17 +2,16 @@
 
 import json
 import sqlite3
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
 from datetime import date
 
-from src.operational import SQL
-from src.pipeline import warehouse_path
+from src import SQL_DIR
+from src.warehouse import Warehouse
 
 PAGE_SIZE = 25
 MAX_SCENARIO_SUPPLIERS = 8
-SCENARIO = (SQL / "scenario.sql").read_text()
-SCENARIO_TOYS = (SQL / "scenario_toys.sql").read_text()
+SCENARIO_LINKS = (SQL_DIR / "scenario_links.sql").read_text()
+SCENARIO = SCENARIO_LINKS + (SQL_DIR / "scenario.sql").read_text()
+SCENARIO_TOYS = SCENARIO_LINKS + (SQL_DIR / "scenario_toys.sql").read_text()
 FACTORY_EVIDENCE = """
     SELECT f.factory_id, f.score, f.labour_score, f.labour_refreshed_on, f.inspection_id,
            i.inspected_on, i.outcome
@@ -88,6 +87,10 @@ BATCH_FIELDS = """
 class PublishedReports:
     """Expose consistent, read-only report views."""
 
+    def __init__(self) -> None:
+        """Read published datasets through the warehouse boundary."""
+        self._warehouse = Warehouse()
+
     def snapshot(self, params: dict[str, str]) -> dict:
         """Read one snapshot with a ranked, filtered toy page.
 
@@ -101,7 +104,7 @@ class PublishedReports:
             sqlite3.Error: Warehouse query failed.
         """
         day, page = self._selection(params)
-        with self._reader() as db:
+        with self._warehouse.read() as db:
             dates = self._dates(db)
             if day and day not in dates:
                 raise LookupError("Snapshot has not been published")
@@ -135,7 +138,7 @@ class PublishedReports:
         """
         if bool(finisher) != bool(toy):
             raise ValueError("Provide both a finisher ID and a toy ID")
-        with self._reader() as db:
+        with self._warehouse.read() as db:
             dates = self._dates(db, limit=30)
             rows = self._rows(db, TOY_HISTORY, (finisher, toy)) if toy and db else []
             if toy and not rows:
@@ -169,7 +172,7 @@ class PublishedReports:
         )
         if not 1 <= len(selected) <= MAX_SCENARIO_SUPPLIERS:
             raise ValueError(f"Select between 1 and {MAX_SCENARIO_SUPPLIERS} suppliers")
-        with self._reader() as db:
+        with self._warehouse.read() as db:
             dates = self._dates(db)
             day = day or (dates[0] if dates else None)
             if day not in dates:
@@ -248,19 +251,6 @@ class PublishedReports:
             )
         except ValueError as error:
             raise ValueError("Invalid snapshot date") from error
-
-    @contextmanager
-    def _reader(self) -> Iterator[sqlite3.Connection | None]:
-        path = warehouse_path()
-        if not path.exists():
-            yield None
-            return
-        with closing(
-            sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
-        ) as db:
-            db.row_factory = sqlite3.Row
-            db.execute("BEGIN")
-            yield db
 
     def _dates(self, db: sqlite3.Connection | None, limit: int = -1) -> list[str]:
         if db is None:

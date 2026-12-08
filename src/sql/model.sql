@@ -1,3 +1,9 @@
+CREATE TEMP TABLE toy_valuation AS
+SELECT finisher_id, toy_id, toy_name, units_per_year,
+       units_per_year * retail_price_cents AS annual_retail_value_cents
+FROM toys;
+CREATE UNIQUE INDEX toy_valuation_variant ON toy_valuation (finisher_id, toy_id);
+
 CREATE TEMP TABLE toy_supplier_key AS
 SELECT DISTINCT t.finisher_id, t.toy_id, p.supplier_id
 FROM toys AS t
@@ -48,13 +54,13 @@ WITH rollup AS (
     GROUP BY supplier_id
 ), scenario AS (
     SELECT b.supplier_id, COUNT(*) AS toys, SUM(t.units_per_year) AS units,
-           SUM(t.units_per_year * t.retail_price_cents) AS value_cents
-    FROM toy_supplier_key AS b JOIN toys AS t
+           SUM(t.annual_retail_value_cents) AS value_cents
+    FROM toy_supplier_key AS b JOIN toy_valuation AS t
         ON t.finisher_id = b.finisher_id AND t.toy_id = b.toy_id
     GROUP BY b.supplier_id
 ), finisher_portfolio AS (
-    SELECT finisher_id, SUM(units_per_year * retail_price_cents) AS value_cents
-    FROM toys GROUP BY finisher_id
+    SELECT finisher_id, SUM(annual_retail_value_cents) AS value_cents
+    FROM toy_valuation GROUP BY finisher_id
 ), affected_finishers AS (
     SELECT DISTINCT supplier_id, finisher_id FROM toy_supplier_key
 ), order_hold AS (
@@ -87,8 +93,8 @@ WITH rollup AS (
 )
 SELECT c.day, t.finisher_id, t.toy_id, t.toy_name, r.score, COALESCE(r.supplier_count, 0),
        COALESCE(r.unknown_suppliers, 0), COALESCE(r.flagged_suppliers, 0),
-       COALESCE(r.elevated_suppliers, 0), t.units_per_year, t.units_per_year * t.retail_price_cents
-FROM toys AS t CROSS JOIN run_context AS c
+       COALESCE(r.elevated_suppliers, 0), t.units_per_year, t.annual_retail_value_cents
+FROM toy_valuation AS t CROSS JOIN run_context AS c
 LEFT JOIN rollup AS r ON r.finisher_id = t.finisher_id AND r.toy_id = t.toy_id;
 
 INSERT INTO toy_supplier (snapshot_date, finisher_id, toy_id, supplier_id)

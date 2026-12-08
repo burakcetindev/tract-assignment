@@ -11,7 +11,8 @@ from zipfile import ZipFile
 
 import psycopg
 
-SQL = Path(__file__).with_name("sql")
+from src import SQL_DIR
+
 TABLES = {
     "finishers": "finisher_id finisher_name hq_country",
     "suppliers": "supplier_id supplier_name hq_country",
@@ -71,7 +72,7 @@ class OperationalSource:
             db.execute("SELECT pg_advisory_xact_lock(4201)")
             if db.execute("SELECT to_regclass('public.finishers')").fetchone()[0]:
                 return
-            db.execute((SQL / "operational.sql").read_text())
+            db.execute((SQL_DIR / "operational.sql").read_text())
             for table, names in TABLES.items():
                 if table == "supplier_flags":
                     continue
@@ -106,3 +107,55 @@ class OperationalSource:
                     warehouse.executemany(
                         f"INSERT INTO {table} VALUES ({placeholders})", cursor
                     )
+
+
+class SupplierFlags:
+    """Read and write live flags in the operational database."""
+
+    def get(self, supplier: str) -> bool:
+        """Return the operational flag for a supplier.
+
+        Args:
+            supplier: The operational supplier ID.
+        Returns:
+            Whether the supplier has a live flag.
+        Raises:
+            LookupError: The supplier is absent.
+            psycopg.Error: The database query failed.
+        """
+        with connection() as db:
+            row = db.execute(
+                """SELECT EXISTS (
+                    SELECT 1 FROM supplier_flags AS flag WHERE flag.supplier_id = supplier.supplier_id
+                ) FROM suppliers AS supplier WHERE supplier.supplier_id = %s""",
+                (supplier,),
+            ).fetchone()
+        if row is None:
+            raise LookupError("Unknown supplier")
+        return row[0]
+
+    def set(self, supplier: str, flagged: bool) -> None:
+        """Idempotently set or clear a flag in one operational transaction.
+
+        Args:
+            supplier: The operational supplier ID.
+            flagged: The desired flag state.
+        Raises:
+            LookupError: The supplier is absent.
+            psycopg.Error: The transaction failed.
+        """
+        with connection() as db:
+            if not db.execute(
+                "SELECT 1 FROM suppliers WHERE supplier_id = %s FOR KEY SHARE",
+                (supplier,),
+            ).fetchone():
+                raise LookupError("Unknown supplier")
+            if flagged:
+                db.execute(
+                    "INSERT INTO supplier_flags (supplier_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                    (supplier,),
+                )
+            else:
+                db.execute(
+                    "DELETE FROM supplier_flags WHERE supplier_id = %s", (supplier,)
+                )
