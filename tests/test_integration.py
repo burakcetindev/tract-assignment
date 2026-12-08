@@ -189,8 +189,12 @@ class TestFairToy(unittest.TestCase):
             f"X1,FAC-0001,{recent},clear\nX3,BAD,{recent},clear\n"
             f"X4,FAC-0002,{self._day(1)},confirmed\n",
         )
+        (self.drops / "03-invalid.csv").write_text("wrong,headers\nvalue,value\n")
         second = Pipeline().run()
-        self.assertEqual(second["inspection_reject_count"], 3)
+        self.assertEqual(second["inspection_reject_count"], 4)
+        self.assertTrue(
+            self._query("SELECT reason FROM inspection_reject WHERE source_line = 0")
+        )
         self.assertEqual(self._query("SELECT COUNT(*) FROM inspection"), [(2,)])
         self.assertEqual(
             self._query(
@@ -266,6 +270,8 @@ class TestFairToy(unittest.TestCase):
         supplier = "SUP-001"
         self.addCleanup(self._clear_flag, supplier)
         request(self.api, "/api/flags", {"supplier_id": supplier, "flagged": True})
+        live = request(self.api, f"/api/flags?supplier={supplier}")
+        self.assertIs(live["flagged"], True)
         prior = self._supplier(supplier)
         self.assertEqual(prior["flagged"], 0)
         Pipeline().run()
@@ -273,6 +279,8 @@ class TestFairToy(unittest.TestCase):
         updated = self._supplier(supplier)
         self.assertEqual((updated["flagged"], updated["score"]), (1, 100))
         self.assertTrue(report["toys"])
+        self.assertEqual(report["summary"]["flagged_toys"], updated["exposed_toys"])
+        self.assertEqual(report["summary"]["flagged_suppliers"], 1)
         self.assertTrue(all(toy["flagged_suppliers"] == 1 for toy in report["toys"]))
         self.assertTrue(all(toy["elevated_suppliers"] >= 1 for toy in report["toys"]))
         rank = [
@@ -288,6 +296,9 @@ class TestFairToy(unittest.TestCase):
         request(self.api, "/api/flags", {"supplier_id": supplier, "flagged": False})
         Pipeline().run()
         self.assertEqual(self._supplier(supplier)["flagged"], 0)
+        self.assertIs(
+            request(self.api, f"/api/flags?supplier={supplier}")["flagged"], False
+        )
 
     def test_two_snapshots_preserve_as_observed_history(self):
         """Publish on two dates and keep a late inspection out of the older snapshot."""
@@ -300,6 +311,15 @@ class TestFairToy(unittest.TestCase):
         report = request(self.api, f"/api/reports?date={older}&supplier=SUP-001")
         self.assertEqual(report["dates"], [today, older])
         self.assertEqual(report["batch"]["snapshot_date"], older)
+        history = request(self.api, "/api/history?finisher=FIN-004&toy=TOY-0092")
+        self.assertEqual(
+            [row["snapshot_date"] for row in history["portfolio"]], [today, older]
+        )
+        self.assertEqual(
+            [(row["snapshot_date"], row["finisher_id"]) for row in history["toy"]],
+            [(today, "FIN-004"), (older, "FIN-004")],
+        )
+        self.assertEqual(history["portfolio"][0]["toys"], 305)
         self.assertEqual(
             [row["snapshot_date"] for row in report["supplier_history"]], [today, older]
         )
@@ -310,10 +330,77 @@ class TestFairToy(unittest.TestCase):
             [("OLDER",), ("LATE",)],
         )
 
+    def test_paginated_toy_search_preserves_composite_identity(self):
+        """Find each toy variant once, including toy IDs shared by finishers."""
+        self.assertEqual(request(self.api, "/api/history")["portfolio"], [])
+        Pipeline().run()
+        first = request(self.api, "/api/reports")
+        second = request(self.api, "/api/reports?page=2")
+
+        def identity(toy):
+            return toy["finisher_id"], toy["toy_id"]
+
+        self.assertEqual(first["toy_total"], 305)
+        self.assertTrue(
+            {identity(toy) for toy in first["toys"]}.isdisjoint(
+                {identity(toy) for toy in second["toys"]}
+            )
+        )
+        results = request(self.api, "/api/reports?q=TOY-0092&page=100")
+        self.assertEqual((results["toy_total"], results["toy_page"]), (2, 1))
+        self.assertEqual(
+            {identity(toy) for toy in results["toys"]},
+            {("FIN-001", "TOY-0092"), ("FIN-004", "TOY-0092")},
+        )
+        supplier = request(self.api, "/api/reports?supplier=SUP-001")
+        self.assertEqual(
+            supplier["toy_total"], self._supplier("SUP-001")["exposed_toys"]
+        )
+        empty = request(self.api, "/api/reports?q=DOES-NOT-EXIST")
+        self.assertEqual((empty["toy_total"], empty["toys"]), (0, []))
+
+    def test_orphaned_source_reference_blocks_publication(self):
+        """Fail on broken catalog joins and keep the committed batch readable."""
+        first = Pipeline().run()
+        with psycopg.connect(self.dsn) as db:
+            db.execute("INSERT INTO bill_of_materials VALUES ('ORPHAN', 'PRT-0176', 1)")
+        self.addCleanup(self._delete_orphan)
+        with self.assertRaisesRegex(ValueError, "BOM references a missing toy or part"):
+            Pipeline().run()
+        self.assertEqual(request(self.api, "/api/reports")["batch"], first)
+
+    def test_labour_retries_truncated_http_response(self):
+        """Retry an interrupted body and publish evidence after the provider recovers."""
+        calls = Counter()
+
+        class InterruptedLabour(DemoLabourHandler):
+            def do_GET(handler):
+                calls[handler.path] += 1
+                if sum(calls.values()) == 1:
+                    handler.send_response(200)
+                    handler.send_header("Content-Length", "200")
+                    handler.end_headers()
+                    handler.wfile.write(b"{")
+                    return
+                super().do_GET()
+
+        self.env["LABOUR_API_URL"] = self.enterContext(http_server(InterruptedLabour))
+        batch = Pipeline().run()
+        self.assertEqual(next(iter(calls.values())), 2)
+        self.assertEqual(batch["labour_unavailable_count"], 0)
+
+    def _delete_orphan(self):
+        with psycopg.connect(self.dsn) as db:
+            db.execute("DELETE FROM bill_of_materials WHERE toy_id = 'ORPHAN'")
+
     def test_invalid_api_requests_surface_errors(self):
         """Return useful status codes for malformed input and absent entities."""
         for route, payload, expected in [
             ("/api/reports?date=invalid", None, 400),
+            ("/api/reports?page=-1", None, 400),
+            ("/api/history?toy=TOY-0092", None, 400),
+            ("/api/history?finisher=FIN-002&toy=TOY-0000", None, 404),
+            ("/api/flags?supplier=UNKNOWN", None, 404),
             ("/api/reports?date=2001-01-01", None, 404),
             ("/api/flags", {"supplier_id": "SUP-001", "flagged": "true"}, 400),
             ("/api/flags", {"supplier_id": "UNKNOWN", "flagged": True}, 404),
