@@ -9,4 +9,6 @@ await build({
   bundle: true,
   minify: true,
   jsx: "automatic",
+  loader: { ".woff2": "file" },
+  assetNames: "assets/[name]-[hash]",
 });
