@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS batch (
     published_at TEXT NOT NULL,
     factory_count INTEGER NOT NULL,
     missing_address_count INTEGER NOT NULL,
+    labour_configured INTEGER NOT NULL CHECK (labour_configured IN (0, 1)),
     labour_unavailable_count INTEGER NOT NULL,
     labour_unmatched_count INTEGER NOT NULL,
     inspection_file_count INTEGER NOT NULL,

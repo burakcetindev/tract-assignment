@@ -14,7 +14,7 @@ class Warehouse:
 
     def __init__(self) -> None:
         """Resolve the configured warehouse file for this instance."""
-        self._path = Path(os.getenv("WAREHOUSE_PATH", ".state/warehouse.sqlite"))
+        self._path = Path(os.getenv("WAREHOUSE_PATH", ".state/catalog.sqlite"))
 
     @contextmanager
     def read(self) -> Iterator[sqlite3.Connection | None]:

@@ -10,7 +10,6 @@ from zipfile import BadZipFile
 
 import psycopg
 
-from src.demo_labour import DemoLabourHandler
 from src.operational import OperationalSource
 from src.pipeline import Pipeline
 from src.product import ProductHandler
@@ -23,7 +22,7 @@ def main() -> int:
         Zero on success, one on an operational error.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["seed", "pipeline", "api", "labour"])
+    parser.add_argument("command", choices=["seed", "pipeline", "api"])
     parser.add_argument("--archive", type=Path, default=Path("assignment/toy_data.zip"))
     parser.add_argument("--port", type=int)
     args = parser.parse_args()
@@ -34,13 +33,8 @@ def main() -> int:
         elif args.command == "pipeline":
             print(json.dumps(Pipeline().run(), indent=2))
         else:
-            handler, default = (
-                (ProductHandler, 8000)
-                if args.command == "api"
-                else (DemoLabourHandler, 8081)
-            )
             with ThreadingHTTPServer(
-                ("0.0.0.0", args.port or default), handler
+                ("0.0.0.0", args.port or 8000), ProductHandler
             ) as server:
                 server.serve_forever()
     except (OSError, ValueError, BadZipFile, psycopg.Error, sqlite3.Error) as error:

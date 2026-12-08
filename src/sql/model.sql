@@ -33,6 +33,7 @@ WITH ranked_inspection AS (
     FROM factories AS f CROSS JOIN run_context AS c
     LEFT JOIN factory_address AS a ON a.factory_id = f.factory_id
     LEFT JOIN labour_cache AS l ON l.address = a.address AND l.status != 'unmatched'
+        AND EXISTS (SELECT 1 FROM batch WHERE snapshot_date = c.day AND labour_configured = 1)
     LEFT JOIN ranked_inspection AS i ON i.factory_id = f.factory_id AND i.position = 1
 )
 SELECT c.day, e.factory_id, e.supplier_id,

@@ -17,28 +17,34 @@ LOG = logging.getLogger(__name__)
 class LabourSource:
     """Populate and reuse an address-keyed lookup cache."""
 
-    def load(self, db: Connection, day: str) -> None:
+    def load(self, db: Connection, day: str) -> bool:
         """Refresh eligible addresses and retain prior evidence on transient errors.
 
         Args:
             db: Active warehouse write transaction containing factory staging rows.
             day: ISO observation date for this run.
+        Returns:
+            Whether a regional provider was configured for this run.
         Raises:
             ValueError: The configured refresh budget is invalid.
             sqlite3.Error: A cache write failed.
         """
-        limit = int(os.getenv("LABOUR_REFRESH_LIMIT", "250"))
-        if limit < 1:
-            raise ValueError("LABOUR_REFRESH_LIMIT must be positive")
         db.execute(
             "CREATE TEMP TABLE factory_address AS "
             "SELECT factory_id, lower(trim(address_line) || ', ' || trim(city) || ', ' || "
             "trim(country)) AS address FROM factories "
             "WHERE trim(address_line) != '' AND trim(city) != '' AND trim(country) != ''"
         )
+        base_url = os.getenv("LABOUR_API_URL", "").strip()
+        if not base_url:
+            LOG.info("No regional labour provider configured")
+            return False
+        limit = int(os.getenv("LABOUR_REFRESH_LIMIT", "250"))
+        if limit < 1:
+            raise ValueError("LABOUR_REFRESH_LIMIT must be positive")
         failed = 0
         for (address,) in self._due(db, day, limit):
-            status, data = self._request(address, day)
+            status, data = self._request(base_url, address, day)
             self._store(db, address, day, status, data)
             failed = failed + 1 if status in {"unavailable", "rate_limited"} else 0
             if status == "rate_limited" or failed >= 3:
@@ -46,6 +52,7 @@ class LabourSource:
                     "Labour refresh paused after rate limiting or repeated failures"
                 )
                 break
+        return True
 
     def _due(self, db: Connection, day: str, limit: int) -> list[tuple]:
         return db.execute(
@@ -61,9 +68,10 @@ class LabourSource:
             (day, limit),
         ).fetchall()
 
-    def _request(self, address: str, day: str) -> tuple[str, dict | None]:
-        base = os.getenv("LABOUR_API_URL", "http://localhost:58081")
-        request = f"{base.rstrip('/')}/lookup?{urlencode({'address': address})}"
+    def _request(
+        self, base_url: str, address: str, day: str
+    ) -> tuple[str, dict | None]:
+        request = f"{base_url.rstrip('/')}/lookup?{urlencode({'address': address})}"
         for attempt in range(2):
             delay = 0.2
             try:

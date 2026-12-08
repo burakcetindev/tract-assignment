@@ -53,13 +53,18 @@ class Pipeline:
         self._check(db, "check_source.sql")
         LOG.info("Loading inspection drops and refreshing labour evidence")
         InspectionSource().load(db, Path(os.getenv("INSPECTION_DIR", "drops")), day)
-        LabourSource().load(db, day)
+        labour_configured = LabourSource().load(db, day)
         LOG.info("Building and validating marts")
         db.execute("CREATE TEMP TABLE run_context (day TEXT PRIMARY KEY)")
         db.execute("INSERT INTO run_context VALUES (?)", (day,))
         db.execute("DELETE FROM batch WHERE snapshot_date = ?", (day,))
         db.execute(
-            (SQL_DIR / "batch.sql").read_text(), {"day": day, "published_at": timestamp}
+            (SQL_DIR / "batch.sql").read_text(),
+            {
+                "day": day,
+                "published_at": timestamp,
+                "labour_configured": labour_configured,
+            },
         )
         db.executescript((SQL_DIR / "model.sql").read_text())
         self._check(db, "check_output.sql")

@@ -79,7 +79,7 @@ PORTFOLIO = """
     FROM supplier_totals AS s CROSS JOIN toy_totals AS t
 """
 BATCH_FIELDS = """
-    snapshot_date, published_at, factory_count, missing_address_count, labour_unavailable_count,
+    snapshot_date, published_at, factory_count, missing_address_count, labour_configured, labour_unavailable_count,
     labour_unmatched_count, inspection_file_count, inspection_reject_count, latest_inspection_date
 """
 

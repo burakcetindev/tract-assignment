@@ -24,10 +24,10 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from src.demo_labour import DemoLabourHandler
 from src.operational import OperationalSource, connection
 from src.pipeline import Pipeline
 from src.product import ProductHandler
+from tests.labour_fixture import DemoLabourHandler
 
 
 @contextmanager
@@ -237,6 +237,22 @@ class TestFairToy(unittest.TestCase):
                 (self._day(-451),),
             )
         )
+
+    def test_supplied_catalog_publishes_without_external_evidence(self):
+        """Keep scores unknown while publishing catalog exposure without fixtures."""
+        self.env["LABOUR_API_URL"] = ""
+        result = Pipeline().run()
+        self.assertEqual(result["labour_configured"], 0)
+        self.assertEqual(result["labour_unavailable_count"], 0)
+        self.assertEqual(result["inspection_file_count"], 0)
+        self.assertEqual(self._query("SELECT COUNT(*) FROM labour_cache"), [(0,)])
+        report = request(self.api, "/api/reports")
+        self.assertEqual(report["summary"]["toys"], 305)
+        self.assertEqual(report["summary"]["scored_factories"], 0)
+        self.assertTrue(
+            all(supplier["score"] is None for supplier in report["suppliers"])
+        )
+        self.assertTrue(request(self.api, "/api/scenario?suppliers=SUP-001")["toys"])
 
     def test_cold_outage_fails_quality_gate(self):
         """Leave the warehouse unpublished if a cold start has zero usable evidence."""

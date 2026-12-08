@@ -13,7 +13,9 @@ SELECT 'toy grain, mapping, or annual retail value failed reconciliation' WHERE 
     WHERE actual.rows != expected.rows OR actual.value != expected.value OR actual.links < 1
 )
 UNION ALL
-SELECT 'no usable factory evidence across the portfolio' WHERE NOT EXISTS (
+SELECT 'no usable factory evidence across the portfolio'
+WHERE (SELECT labour_configured FROM batch WHERE snapshot_date = (SELECT day FROM run_context))
+AND NOT EXISTS (
     SELECT 1 FROM factory_risk WHERE snapshot_date = (SELECT day FROM run_context)
         AND score IS NOT NULL
 );

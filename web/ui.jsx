@@ -34,7 +34,7 @@ export function Brand() {
 export function Sidebar({ active, onNavigate }) {
   return (
     <aside className="sidebar">
-      <div className="sidebar-brand"><Brand /><span className="mobile-demo">Synthetic data</span></div>
+      <div className="sidebar-brand"><Brand /><span className="mobile-demo">Supplied data</span></div>
       <nav aria-label="Workspace">
         {NAV.map(([id, label, Icon]) => (
           <button key={id} type="button" className="nav-item" aria-current={active === id ? "page" : undefined} onClick={() => onNavigate(id)}>
@@ -42,7 +42,7 @@ export function Sidebar({ active, onNavigate }) {
           </button>
         ))}
       </nav>
-      <div className="workspace-note"><span className="sample-dot" /><div>Demo workspace<small>Synthetic evidence</small></div></div>
+      <div className="workspace-note"><span className="sample-dot" /><div>Demo workspace<small>TRACT catalog</small></div></div>
     </aside>
   );
 }
@@ -127,14 +127,14 @@ export function QualitySummary({ data, detailed = false }) {
     ["Factories with a score", summary.scored_factories, "At least one usable regional signal or adverse inspection"],
     ["Usable regional evidence", summary.regional_factories, "Regional observation within the 450-day window"],
     ["Missing factory addresses", batch.missing_address_count, "Street, city, or country unavailable"],
-    ["Unmatched addresses", batch.labour_unmatched_count, "Provider returned no address match"],
-    ["Unavailable or pending lookups", batch.labour_unavailable_count, "Lookup was deferred or the latest attempt failed"],
+    ["Unmatched addresses", batch.labour_configured ? batch.labour_unmatched_count : "—", "Provider returned no address match"],
+    ["Unavailable or pending lookups", batch.labour_configured ? batch.labour_unavailable_count : "—", "Lookup was deferred or the latest attempt failed"],
     ["Inspection files received", batch.inspection_file_count, "Distinct file content accepted or quarantined"],
     ["Inspection rejects", batch.inspection_reject_count, "Rejected rows and malformed files"],
   ] : [
     ["Usable regional evidence", `${count(summary.regional_factories)} / ${count(batch.factory_count)}`],
-    ["Missing or unmatched addresses", count(batch.missing_address_count + batch.labour_unmatched_count)],
-    ["Unavailable or pending lookups", count(batch.labour_unavailable_count)],
+    ["Addresses missing or unmatched", count(batch.missing_address_count + batch.labour_unmatched_count)],
+    ["Regional labour source", batch.labour_configured ? `${count(batch.labour_unavailable_count)} pending or unavailable` : "Unavailable"],
     ["Inspection rejects", count(batch.inspection_reject_count)],
   ];
   return (

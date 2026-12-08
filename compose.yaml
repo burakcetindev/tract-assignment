@@ -5,8 +5,7 @@ x-python: &python
   image: ${COMPOSE_PROJECT_NAME}-python:local
 x-sources: &sources
   APP_DATABASE_URL: postgresql://fairtoy:fairtoy@appdb:5432/fairtoy
-  WAREHOUSE_PATH: /warehouse/warehouse.sqlite
-  LABOUR_API_URL: http://labour-api:8081
+  WAREHOUSE_PATH: /warehouse/catalog.sqlite
   INSPECTION_DIR: /drops
 services:
   appdb:
@@ -31,16 +30,6 @@ services:
         condition: service_healthy
     volumes:
       - ./assignment/toy_data.zip:/app/assignment/toy_data.zip:ro
-  labour-api:
-    <<: *python
-    command: labour
-    environment:
-      DEMO_LABOUR_RATE_LIMIT: ${DEMO_LABOUR_RATE_LIMIT:-0}
-    healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/health', timeout=1)"]
-      interval: 2s
-      timeout: 2s
-      retries: 10
   api:
     <<: *python
     command: api
@@ -68,12 +57,11 @@ services:
     command: pipeline
     environment:
       <<: *sources
+      LABOUR_API_URL: ${LABOUR_API_URL:-}
       LABOUR_REFRESH_LIMIT: ${LABOUR_REFRESH_LIMIT:-250}
     depends_on:
       seed:
         condition: service_completed_successfully
-      labour-api:
-        condition: service_healthy
     volumes:
       - warehouse:/warehouse
       - ${DROPS_DIR:-./drops}:/drops:ro
@@ -88,8 +76,6 @@ services:
     depends_on:
       seed:
         condition: service_completed_successfully
-      labour-api:
-        condition: service_healthy
     volumes:
       - ./assignment/toy_data.zip:/app/assignment/toy_data.zip:ro
 volumes:

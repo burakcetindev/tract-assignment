@@ -193,11 +193,16 @@ export function Quality({ data }) {
   return (
     <>
       <Panel title="Source health" description={`Latest inspection · ${utcDate(data.batch.latest_inspection_date)}`}>
+        {!data.batch.labour_configured && <div className="notice">Regional labour data was unavailable for this publication.</div>}
         <QualitySummary data={data} detailed />
       </Panel>
       <Panel title="Publication checks" description="The batch must pass these checks before the report changes.">
         <div className="check-list">
-          {["Operational catalog and bill of materials reconcile", "Supplier and toy totals match the source snapshot", "At least one factory has usable evidence"].map(label => (
+          {[
+            "Operational catalog and bill of materials reconcile",
+            "Supplier and toy totals match the source snapshot",
+            ...(data.batch.labour_configured ? ["At least one factory has usable evidence"] : []),
+          ].map(label => (
             <div key={label}><ShieldCheck size={18} /><span>{label}</span></div>
           ))}
         </div>
