@@ -45,6 +45,11 @@ services:
     <<: *python
     command: api
     environment: *sources
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=1)"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -53,7 +58,8 @@ services:
   web:
     build: ./web
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
   pipeline:

@@ -44,7 +44,7 @@ flowchart LR
 
 ## Deployment and failure boundaries
 
-Compose starts PostgreSQL, the seed job, the regional fixture, the Python API, and nginx. The starter substitutes are covered in the [requirements audit](requirements.md#remaining-external-dependency). The warehouse and operational database use separate volumes. Only nginx needs a host port. Localhost is the default binding.
+Compose starts PostgreSQL, the seed job, the regional fixture, the Python API, and nginx. The starter substitutes are covered in the [requirements audit](requirements.md#remaining-external-dependency). The warehouse and operational database use separate volumes. Nginx waits for the product API to pass its HTTP health check. Only nginx needs a host port. Localhost is the default binding.
 
 The batch takes a SQLite write lock before reading sources. Final marts and evidence writes commit together. With WAL, a report reader uses the last available commit while new results are being prepared. An unavailable PostgreSQL source or failed structural gate stops publication. Recoverable inspection and regional errors can publish with visible coverage gaps. See the [data flow](data-flow.md) for precise behavior.
 
