@@ -330,6 +330,80 @@ class TestFairToy(unittest.TestCase):
             [("OLDER",), ("LATE",)],
         )
 
+    def test_multi_supplier_scenario_counts_distinct_exposure(self):
+        """Reconcile a combined scenario to distinct supply links without mutating flags."""
+        Pipeline().run()
+        day = self._day(0)
+        first = request(self.api, "/api/scenario?suppliers=SUP-001")
+        single = self._supplier("SUP-001")
+        self.assertEqual(
+            sum(row["direct_toys"] for row in first["finishers"]),
+            single["exposed_toys"],
+        )
+        self.assertEqual(
+            sum(row["order_hold_value_cents"] for row in first["finishers"]),
+            single["finisher_hold_value_cents"],
+        )
+        combined = request(
+            self.api, f"/api/scenario?date={day}&suppliers=SUP-002,SUP-001,SUP-001"
+        )
+        self.assertEqual(combined["supplier_ids"], ["SUP-001", "SUP-002"])
+        counts = Counter(
+            self._query(
+                "SELECT finisher_id, toy_id FROM toy_supplier WHERE supplier_id IN ('SUP-001', 'SUP-002')"
+            )
+        )
+        self.assertEqual(
+            sum(row["direct_toys"] for row in combined["finishers"]), len(counts)
+        )
+        self.assertEqual(
+            sum(row["shared_toys"] for row in combined["finishers"]),
+            sum(n > 1 for n in counts.values()),
+        )
+        self.assertLess(len(counts), sum(counts.values()))
+        focus = combined["finishers"][0]["finisher_id"]
+        drilled = request(
+            self.api, f"/api/scenario?suppliers=SUP-001,SUP-002&finisher={focus}"
+        )
+        self.assertEqual(drilled["finishers"], combined["finishers"])
+        self.assertTrue(drilled["toys"])
+        self.assertTrue(all(toy["finisher_id"] == focus for toy in drilled["toys"]))
+        self.assertTrue(
+            all(
+                toy["selected_links"] == counts[(focus, toy["toy_id"])]
+                for toy in drilled["toys"]
+            )
+        )
+        self.assertIs(
+            request(self.api, "/api/flags?supplier=SUP-002")["flagged"], False
+        )
+
+    def test_factory_evidence_uses_the_selected_publication(self):
+        """Show the inspection chosen at publication and retain past evidence after a late visit."""
+        earlier = datetime.now(UTC) - timedelta(days=2)
+        old = Pipeline(clock=lambda: earlier).run()["snapshot_date"]
+        self._drop("inspection.csv", f"EVIDENCE,FAC-0001,{self._day(-3)},confirmed\n")
+        Pipeline().run()
+        current = request(self.api, "/api/reports?supplier=SUP-001")
+        past = request(self.api, f"/api/reports?date={old}&supplier=SUP-001")
+        latest = next(
+            row
+            for row in current["factory_evidence"]
+            if row["factory_id"] == "FAC-0001"
+        )
+        prior = next(
+            row for row in past["factory_evidence"] if row["factory_id"] == "FAC-0001"
+        )
+        self.assertEqual(
+            (latest["score"], latest["inspection_id"], latest["outcome"]),
+            (100, "EVIDENCE", "confirmed"),
+        )
+        self.assertIsNone(prior["inspection_id"])
+        self.assertNotEqual(prior["score"], 100)
+        self.assertEqual(
+            len(current["factory_evidence"]), self._supplier("SUP-001")["factory_count"]
+        )
+
     def test_paginated_toy_search_preserves_composite_identity(self):
         """Find each toy variant once, including toy IDs shared by finishers."""
         self.assertEqual(request(self.api, "/api/history")["portfolio"], [])
@@ -398,6 +472,9 @@ class TestFairToy(unittest.TestCase):
         for route, payload, expected in [
             ("/api/reports?date=invalid", None, 400),
             ("/api/reports?page=-1", None, 400),
+            ("/api/scenario", None, 400),
+            ("/api/scenario?suppliers=1,2,3,4,5,6,7,8,9", None, 400),
+            ("/api/scenario?suppliers=SUP-001", None, 404),
             ("/api/history?toy=TOY-0092", None, 400),
             ("/api/history?finisher=FIN-002&toy=TOY-0000", None, 404),
             ("/api/flags?supplier=UNKNOWN", None, 404),
