@@ -28,6 +28,8 @@ class ProductHandler(BaseHTTPRequestHandler):
                 result = {"status": "ready"}
             elif route.path == "/api/reports":
                 result = PublishedReports().snapshot(params)
+            elif route.path == "/api/scenario":
+                result = PublishedReports().scenario(params)
             elif route.path == "/api/history":
                 result = PublishedReports().history(
                     params.get("finisher"), params.get("toy")

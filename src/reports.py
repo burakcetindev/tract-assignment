@@ -1,13 +1,26 @@
 """Read consistent, paginated projections from published warehouse snapshots."""
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import date
 
+from src.operational import SQL
 from src.pipeline import warehouse_path
 
 PAGE_SIZE = 25
+MAX_SCENARIO_SUPPLIERS = 8
+SCENARIO = (SQL / "scenario.sql").read_text()
+SCENARIO_TOYS = (SQL / "scenario_toys.sql").read_text()
+FACTORY_EVIDENCE = """
+    SELECT f.factory_id, f.score, f.labour_score, f.labour_refreshed_on, f.inspection_id,
+           i.inspected_on, i.outcome
+    FROM factory_risk AS f
+    LEFT JOIN inspection AS i ON i.inspection_id = f.inspection_id
+    WHERE f.snapshot_date = ? AND f.supplier_id = ?
+    ORDER BY f.score DESC NULLS LAST, f.factory_id
+"""
 SUPPLIER_REPORT = """
     SELECT supplier_id, supplier_name, score, flagged, factory_count, scored_factories,
            exposed_toys, annual_units_exposed, annual_retail_value_cents,
@@ -103,6 +116,7 @@ class PublishedReports:
                     "toy_page": 1,
                     "toy_page_size": PAGE_SIZE,
                     "supplier_history": [],
+                    "factory_evidence": [],
                 }
             return self._snapshot_payload(db, day or dates[0], dates, page, params)
 
@@ -137,6 +151,49 @@ class PublishedReports:
                 )
             return {"portfolio": portfolio, "toy": rows}
 
+    def scenario(self, params: dict[str, str]) -> dict:
+        """Compare direct and order-hold exposure for up to eight published suppliers.
+
+        Args:
+            params: Comma-separated supplier IDs, optional date and preview finisher.
+        Returns:
+            Per-finisher exposure with distinct counts and an exposed-toy preview.
+        Raises:
+            ValueError: Invalid date or selection size.
+            LookupError: The snapshot or a selected supplier is absent.
+            sqlite3.Error: Warehouse query failed.
+        """
+        day = self._day(params)
+        selected = sorted(
+            {value.strip() for value in params.get("suppliers", "").split(",")} - {""}
+        )
+        if not 1 <= len(selected) <= MAX_SCENARIO_SUPPLIERS:
+            raise ValueError(f"Select between 1 and {MAX_SCENARIO_SUPPLIERS} suppliers")
+        with self._reader() as db:
+            dates = self._dates(db)
+            day = day or (dates[0] if dates else None)
+            if day not in dates:
+                raise LookupError("Snapshot has not been published")
+            query = {
+                "day": day,
+                "suppliers": json.dumps(selected),
+                "finisher": params.get("finisher"),
+            }
+            found = db.execute(
+                """SELECT COUNT(*) FROM supplier_risk
+                   WHERE snapshot_date = :day
+                   AND supplier_id IN (SELECT value FROM json_each(:suppliers))""",
+                query,
+            ).fetchone()[0]
+            if found != len(selected):
+                raise LookupError("One or more suppliers are absent from this snapshot")
+            return {
+                "snapshot_date": day,
+                "supplier_ids": selected,
+                "finishers": self._rows(db, SCENARIO, query),
+                "toys": self._rows(db, SCENARIO_TOYS, query),
+            }
+
     def _snapshot_payload(
         self,
         db: sqlite3.Connection,
@@ -167,17 +224,13 @@ class PublishedReports:
             "toy_page": page,
             "toy_page_size": PAGE_SIZE,
             "supplier_history": self._rows(db, SUPPLIER_HISTORY, (query["supplier"],)),
+            "factory_evidence": self._rows(
+                db, FACTORY_EVIDENCE, (day, query["supplier"])
+            ),
         }
 
     def _selection(self, params: dict) -> tuple[str | None, int]:
-        try:
-            day = (
-                date.fromisoformat(params["date"]).isoformat()
-                if "date" in params
-                else None
-            )
-        except ValueError as error:
-            raise ValueError("Invalid snapshot date") from error
+        day = self._day(params)
         try:
             page = int(params.get("page", "1"))
             if page < 1:
@@ -185,6 +238,16 @@ class PublishedReports:
         except ValueError as error:
             raise ValueError("Page must be a positive integer") from error
         return day, page
+
+    def _day(self, params: dict[str, str]) -> str | None:
+        try:
+            return (
+                date.fromisoformat(params["date"]).isoformat()
+                if "date" in params
+                else None
+            )
+        except ValueError as error:
+            raise ValueError("Invalid snapshot date") from error
 
     @contextmanager
     def _reader(self) -> Iterator[sqlite3.Connection | None]:

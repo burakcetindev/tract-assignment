@@ -91,3 +91,4 @@ CREATE TABLE IF NOT EXISTS toy_supplier (
 CREATE INDEX IF NOT EXISTS toy_supplier_by_supplier ON toy_supplier (snapshot_date, supplier_id);
 CREATE INDEX IF NOT EXISTS supplier_risk_history ON supplier_risk (supplier_id, snapshot_date DESC);
 CREATE INDEX IF NOT EXISTS toy_risk_history ON toy_risk (finisher_id, toy_id, snapshot_date DESC);
+CREATE INDEX IF NOT EXISTS factory_risk_supplier ON factory_risk (snapshot_date, supplier_id);
