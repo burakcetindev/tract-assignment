@@ -1,0 +1,6 @@
+inspection_id,factory_id,inspected_on,outcome
+VIS-001,FAC-0001,2026-09-10,suspected
+VIS-002,FAC-0002,2026-09-14,clear
+VIS-003,FAC-0003,2026-09-16,confirmed
+VIS-004,FAC-0004,2026-09-17,clear
+VIS-BAD,FAC-UNKNOWN,2026-09-17,confirmed
