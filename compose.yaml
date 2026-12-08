@@ -1,0 +1,91 @@
+x-python: &python
+  build:
+    context: .
+    target: app
+  image: ${COMPOSE_PROJECT_NAME}-python:local
+x-sources: &sources
+  APP_DATABASE_URL: postgresql://fairtoy:fairtoy@appdb:5432/fairtoy
+  WAREHOUSE_PATH: /warehouse/warehouse.sqlite
+  LABOUR_API_URL: http://labour-api:8081
+  INSPECTION_DIR: /drops
+services:
+  appdb:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fairtoy
+      POSTGRES_USER: fairtoy
+      POSTGRES_PASSWORD: fairtoy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairtoy -d fairtoy -h 127.0.0.1"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    volumes:
+      - app_data:/var/lib/postgresql/data
+  seed:
+    <<: *python
+    command: seed
+    environment: *sources
+    depends_on:
+      appdb:
+        condition: service_healthy
+    volumes:
+      - ./assignment/toy_data.zip:/app/assignment/toy_data.zip:ro
+  labour-api:
+    <<: *python
+    command: labour
+    environment:
+      DEMO_LABOUR_RATE_LIMIT: ${DEMO_LABOUR_RATE_LIMIT:-0}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/health', timeout=1)"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+  api:
+    <<: *python
+    command: api
+    environment: *sources
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    volumes:
+      - warehouse:/warehouse
+  web:
+    build: ./web
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+  pipeline:
+    <<: *python
+    profiles: [jobs]
+    command: pipeline
+    environment:
+      <<: *sources
+      LABOUR_REFRESH_LIMIT: ${LABOUR_REFRESH_LIMIT:-250}
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      labour-api:
+        condition: service_healthy
+    volumes:
+      - warehouse:/warehouse
+      - ${DROPS_DIR:-./drops}:/drops:ro
+  test:
+    build:
+      context: .
+      target: test
+    profiles: [jobs]
+    entrypoint: ["python", "-m", "unittest"]
+    command: ["discover", "-v"]
+    environment: *sources
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      labour-api:
+        condition: service_healthy
+    volumes:
+      - ./assignment/toy_data.zip:/app/assignment/toy_data.zip:ro
+volumes:
+  app_data:
+  warehouse:
