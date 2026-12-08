@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Activity, ArrowRight, CalendarDays, Database, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import "@fontsource-variable/inter";
 import "./style.css";
+import { FactoryEvidence, ScenarioControls, ScenarioResults } from "./exploration.jsx";
 import {
   BackButton, Blank, HistoryChart, HistoryTable, Metric, Money, NAV, Overview, Pagination, Panel,
   QualitySummary, Risk, SearchField, Sidebar, SupplierTable, ToyTable, count, utcDate,
@@ -12,6 +13,7 @@ const TITLES = {
   overview: ["Portfolio overview", "Monitor supplier risk, toy exposure, and the evidence behind every score."],
   suppliers: ["Suppliers", "Prioritize supplier reviews and compare the potential scope of a flag."],
   toys: ["Toy exposure", "Trace the toy variants and annual retail value linked to candidate suppliers."],
+  scenario: ["Flag scenarios", "Compare the toy and finisher exposure from flagging one or more suppliers."],
   history: ["Snapshot history", "Compare published risk and evidence coverage across observed days."],
   quality: ["Data quality", "Check regional lookup coverage and inspection delivery for the selected snapshot."],
 };
@@ -118,11 +120,14 @@ function FlagControl({ supplier, revision }) {
   );
 }
 
-function SupplierDetail({ supplier, day, revision, onBack, onToys, onToy }) {
+function SupplierDetail({ supplier, day, revision, onBack, onToys, onToy, onScenario }) {
   const result = useResource(reportUrl({ date: day, supplier: supplier.supplier_id }), revision);
   return (
     <>
-      <BackButton onClick={onBack}>Back to suppliers</BackButton>
+      <div className="details-toolbar">
+        <BackButton onClick={onBack}>Back to suppliers</BackButton>
+        <button className="secondary" onClick={() => onScenario(supplier.supplier_id)}>Model a flag <ArrowRight size={15} /></button>
+      </div>
       <div className="metrics">
         <Metric caption="Risk score" value={<Risk score={supplier.score} />} detail={`${supplier.scored_factories} of ${supplier.factory_count} factories scored`} />
         <Metric caption="Direct exposure" value={<Money cents={supplier.annual_retail_value_cents} short />} detail={`${supplier.exposed_toys} linked toy variants`} />
@@ -131,6 +136,7 @@ function SupplierDetail({ supplier, day, revision, onBack, onToys, onToy }) {
       </div>
       {day ? <div className="notice">You’re viewing a fixed snapshot. Select Latest snapshot to manage this supplier’s live flag.</div>
         : <FlagControl key={supplier.supplier_id} supplier={supplier} revision={revision} />}
+      {result.data && <FactoryEvidence key={supplier.supplier_id} rows={result.data.factory_evidence} />}
       <Panel title="Top linked toys" description="Ranked by risk, flag count, elevated share, and annual retail value."
         action={<button className="text-button" onClick={() => onToys(supplier.supplier_id)}>All linked toys <ArrowRight size={16} /></button>}>
         {result.data ? <ToyTable toys={result.data.toys.slice(0, 5)} onToy={onToy} /> : <ResourceState result={result} />}
@@ -175,13 +181,42 @@ function Toys({ suppliers, day, supplier, onSupplier, revision, onToy }) {
   );
 }
 
-function History({ toy, revision, onClear }) {
+function Scenario({ suppliers, day, filters, onFilters, revision, onToy }) {
+  const { finisher, measure } = filters;
+  const ids = filters.ids ?? [suppliers[0].supplier_id];
+  const active = ids.filter(id => suppliers.some(row => row.supplier_id === id));
+  const query = new URLSearchParams({ date: day, suppliers: active.join(",") });
+  if (finisher) query.set("finisher", finisher);
+  const result = useResource(active.length ? `/api/scenario?${query}` : null, revision);
+  const [previous, setPrevious] = useState(null);
+  const selectionKey = `${day}/${active.join(",")}`;
+  useEffect(() => {
+    if (result.data) setPrevious({ key: selectionKey, data: result.data });
+  }, [selectionKey, result.data]);
+  const data = result.data ?? (result.pending && previous?.key === selectionKey ? previous.data : null);
+
+  function changeSuppliers(next) {
+    onFilters({ ...filters, ids: next, finisher: "" });
+  }
+  return (
+    <>
+      <ScenarioControls suppliers={suppliers} selected={active} onChange={changeSuppliers} />
+      {!active.length ? <Panel title="Start a flag scenario"><Blank>Add a supplier to estimate the exposure.</Blank></Panel>
+        : data ? <ScenarioResults data={data} finisher={finisher} measure={measure} onToy={onToy}
+            onFinisher={value => onFilters({ ...filters, finisher: value })}
+            onMeasure={value => onFilters({ ...filters, measure: value })} pending={result.pending && !result.data} />
+          : <Panel title="Scenario results"><ResourceState result={result} title="Calculating exposure…" /></Panel>}
+    </>
+  );
+}
+
+function History({ toy, revision, onClear, returnLabel }) {
   const params = new URLSearchParams(toy ? { finisher: toy.finisher_id, toy: toy.toy_id } : {});
   const result = useResource(`/api/history?${params}`, revision);
   return (
     <>
       {toy && <>
-        <BackButton onClick={onClear}>Back to toy exposure</BackButton>
+        <BackButton onClick={onClear}>{returnLabel}</BackButton>
         <Panel title={toy.toy_name} description={`${toy.toy_id} · ${toy.finisher_id} · Observed toy risk and annual retail value`}>
           {result.data ? <HistoryTable rows={result.data.toy} type="toy" /> : <ResourceState result={result} />}
         </Panel>
@@ -213,7 +248,7 @@ function Quality({ data }) {
   );
 }
 
-function PageContent({ view, data, day, revision, supplierId, setSupplier, toySupplier, setToySupplier, toy, selectToy, navigate }) {
+function PageContent({ view, data, day, revision, supplierId, setSupplier, toySupplier, setToySupplier, toy, selectToy, navigate, scenarioFilters, setScenarioFilters, toyOrigin }) {
   if (!data.batch) return <Panel title="No snapshot published">
     <Blank><Database size={26} /><p>Publish the first report from your terminal.</p><code>docker compose run --rm pipeline</code></Blank>
   </Panel>;
@@ -222,11 +257,17 @@ function PageContent({ view, data, day, revision, supplierId, setSupplier, toySu
   if (view === "overview") return <Overview data={data} onNavigate={navigate} onSupplier={openSupplier} />;
   if (view === "supplier" && supplier) {
     return <SupplierDetail supplier={supplier} day={day} revision={revision} onBack={() => navigate("suppliers")} onToy={selectToy}
-      onToys={id => { setToySupplier(id); navigate("toys"); }} />;
+      onToys={id => { setToySupplier(id); navigate("toys"); }}
+      onScenario={id => { setScenarioFilters({ ...scenarioFilters, ids: [id], finisher: "" }); navigate("scenario"); }} />;
   }
   if (view === "suppliers" || view === "supplier") return <SupplierList suppliers={data.suppliers} onSupplier={openSupplier} />;
   if (view === "toys") return <Toys key={day} suppliers={data.suppliers} day={day} supplier={toySupplier} onSupplier={setToySupplier} revision={revision} onToy={selectToy} />;
-  if (view === "history") return <History toy={toy} revision={revision} onClear={() => navigate("toys")} />;
+  if (view === "scenario") return <Scenario suppliers={data.suppliers} day={data.batch.snapshot_date}
+    filters={scenarioFilters} onFilters={setScenarioFilters} revision={revision} onToy={selectToy} />;
+  if (view === "history") {
+    const returnLabel = { scenario: "Back to flag scenarios", supplier: "Back to supplier", toys: "Back to toy exposure" }[toyOrigin];
+    return <History toy={toy} revision={revision} onClear={() => navigate(toyOrigin)} returnLabel={returnLabel} />;
+  }
   return <Quality data={data} />;
 }
 
@@ -237,6 +278,8 @@ function App() {
   const [supplierId, setSupplier] = useState("");
   const [toySupplier, setToySupplier] = useState("");
   const [toy, setToy] = useState(null);
+  const [toyOrigin, setToyOrigin] = useState("toys");
+  const [scenarioFilters, setScenarioFilters] = useState({ ids: null, finisher: "", measure: "value" });
   const result = useResource(reportUrl({ date: day }), revision);
   const [knownDates, setKnownDates] = useState([]);
   const data = result.data;
@@ -256,6 +299,7 @@ function App() {
   function selectToy(selected) {
     navigate("history");
     setToy(selected);
+    setToyOrigin(view);
   }
 
   return (
@@ -267,7 +311,10 @@ function App() {
           <div className="toolbar">
             {view !== "history" && knownDates.length > 0 && <label className="date-picker">
               <CalendarDays size={16} /><span className="sr-only">Snapshot</span>
-              <select value={day} onChange={event => setDay(event.target.value)}>
+              <select value={day} onChange={event => {
+                setDay(event.target.value);
+                setScenarioFilters(previous => ({ ...previous, finisher: "" }));
+              }}>
                 <option value="">Latest snapshot</option>
                 {knownDates.map(date => <option value={date} key={date}>{utcDate(date)}</option>)}
               </select>
@@ -281,7 +328,7 @@ function App() {
             {data?.batch && view !== "history" && <div className="snapshot-stamp"><Activity size={15} /><span>Published snapshot</span><strong>{utcDate(data.batch.snapshot_date)} UTC</strong></div>}
           </div>
           {data
-            ? <PageContent {...{ view, data, day, revision, supplierId, setSupplier, toySupplier, setToySupplier, toy, selectToy, navigate }} />
+            ? <PageContent {...{ view, data, day, revision, supplierId, setSupplier, toySupplier, setToySupplier, toy, selectToy, navigate, scenarioFilters, setScenarioFilters, toyOrigin }} />
             : <Panel title={result.error ? "Reports unavailable" : "Loading snapshot"}><ResourceState result={result} /></Panel>}
         </main>
       </div>

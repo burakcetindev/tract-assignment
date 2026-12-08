@@ -1,6 +1,7 @@
+import { useState } from "react";
 import {
   Activity, ArrowLeft, ArrowRight, ArrowUpRight, Boxes, Building2, ChartNoAxesCombined,
-  ChevronLeft, ChevronRight, Database, LayoutDashboard, Package, Search, ShieldAlert, ShieldCheck,
+  ChevronLeft, ChevronRight, Database, LayoutDashboard, Package, Search, ShieldAlert, ShieldCheck, SlidersHorizontal,
 } from "lucide-react";
 
 const number = new Intl.NumberFormat("en-US");
@@ -21,6 +22,7 @@ export const NAV = [
   ["overview", "Overview", LayoutDashboard],
   ["suppliers", "Suppliers", Building2],
   ["toys", "Toy exposure", Package],
+  ["scenario", "Flag scenarios", SlidersHorizontal],
   ["history", "Snapshot history", ChartNoAxesCombined],
   ["quality", "Data quality", Database],
 ];
@@ -92,11 +94,12 @@ export function Metric({ icon: Icon, caption, value, detail, tone }) {
   );
 }
 
-export function RiskDistribution({ suppliers }) {
-  const bands = [
+const RISK_BANDS = [
     ["Critical", "100", "critical"], ["Elevated", "70–99", "elevated"],
     ["Watch", "40–69", "watch"], ["Low", "0–39", "low"], ["Unknown", "—", "unknown"],
   ];
+
+export function RiskDistribution({ suppliers, selectedBand, onBand }) {
   const totals = suppliers.reduce((result, supplier) => {
     const band = rank(supplier.score);
     result[band] = (result[band] ?? 0) + 1;
@@ -104,14 +107,14 @@ export function RiskDistribution({ suppliers }) {
   }, {});
   return (
     <div className="distribution">
-      {bands.map(([label, range, tone]) => {
+      {RISK_BANDS.map(([label, range, tone]) => {
         const size = totals[tone] ?? 0;
         return (
-          <div className="bar-row" key={label}>
+          <button type="button" className="bar-row" key={label} aria-pressed={selectedBand === tone} onClick={() => onBand(selectedBand === tone ? "" : tone)}>
             <span>{label} <small>{range}</small></span>
-            <div className="bar-track" aria-hidden="true"><div className={`bar bar-${tone}`} style={{ width: `${percent(size, suppliers.length)}%` }} /></div>
+            <span className="bar-track" aria-hidden="true"><span className={`bar bar-${tone}`} style={{ width: `${percent(size, suppliers.length)}%` }} /></span>
             <strong>{count(size)}</strong>
-          </div>
+          </button>
         );
       })}
     </div>
@@ -147,21 +150,26 @@ export function QualitySummary({ data, detailed = false }) {
 }
 
 export function Overview({ data, onNavigate, onSupplier }) {
+  const [band, setBand] = useState("");
+  const displayed = band ? data.suppliers.filter(supplier => rank(supplier.score) === band) : data.suppliers;
+  const label = RISK_BANDS.find(([, , key]) => key === band)?.[0];
   return (
     <>
       <Metrics data={data} />
       <div className="paired">
-        <Panel title="Supplier risk distribution" description="Share of all suppliers by published risk score.">
-          <RiskDistribution suppliers={data.suppliers} />
+        <Panel title="Supplier risk distribution" description="Select a risk band to filter the suppliers below.">
+          <RiskDistribution suppliers={data.suppliers} selectedBand={band} onBand={setBand} />
         </Panel>
         <Panel title="Evidence health" description={`Latest inspection · ${utcDate(data.batch.latest_inspection_date)}`}
           action={<button className="text-button icon-button" aria-label="Open data quality" onClick={() => onNavigate("quality")}><ArrowUpRight size={18} /></button>}>
           <QualitySummary data={data} />
         </Panel>
       </div>
-      <Panel title="Priority suppliers" description="Highest published risk scores, ordered by direct exposure within each score."
-        action={<button className="text-button" onClick={() => onNavigate("suppliers")}>All suppliers <ArrowRight size={16} /></button>}>
-        <SupplierTable suppliers={data.suppliers.slice(0, 5)} onSupplier={onSupplier} compactView />
+      <Panel title={label ? `${label} suppliers` : "Priority suppliers"}
+        description={label ? `Showing up to five of ${count(displayed.length)} suppliers in this band.` : "Highest published risk scores, ordered by direct exposure within each score."}
+        action={label ? <button className="text-button" onClick={() => setBand("")}>Clear risk filter</button> :
+          <button className="text-button" onClick={() => onNavigate("suppliers")}>All suppliers <ArrowRight size={16} /></button>}>
+        <SupplierTable suppliers={displayed.slice(0, 5)} onSupplier={onSupplier} compactView />
       </Panel>
     </>
   );
@@ -281,25 +289,45 @@ export function HistoryTable({ rows, type }) {
   );
 }
 
+export function ChoiceGroup({ label, value, options, onChange }) {
+  return (
+    <div className="choice-group" role="group" aria-label={label}>
+      {options.map(([key, text]) => <button key={key} type="button" aria-pressed={key === value} onClick={() => onChange(key)}>{text}</button>)}
+    </div>
+  );
+}
+
+const HISTORY_MEASURES = {
+  coverage: { label: "Factory coverage", value: row => percent(row.scored_factories, row.factory_count), format: n => `${n}%` },
+  risk: { label: "Elevated suppliers", value: row => row.elevated_suppliers, format: count },
+  flags: { label: "Toys linked to flags", value: row => row.flagged_toys, format: count },
+};
+
 export function HistoryChart({ rows }) {
+  const [metric, setMetric] = useState("coverage");
   if (rows.length === 0) return null;
   const recent = rows.slice(0, 12).reverse();
+  const measure = HISTORY_MEASURES[metric];
+  const max = metric === "coverage" ? 100 : Math.max(1, ...recent.map(measure.value));
   return (
     <div className="history-summary">
-      <div className="chart-label"><Activity size={17} /> Share of factories scored</div>
+      <div className="history-toolbar">
+        <div className="chart-label"><Activity size={17} />{measure.label}</div>
+        <ChoiceGroup label="History metric" value={metric} onChange={setMetric} options={Object.entries(HISTORY_MEASURES).map(([id, item]) => [id, item.label])} />
+      </div>
       <div className="date-chart">
         {recent.map(row => {
-          const value = percent(row.scored_factories, row.factory_count);
+          const value = measure.value(row);
           return (
             <div key={row.snapshot_date} className="date-bar">
-              <strong>{value}%</strong>
-              <span className="date-track" aria-hidden="true"><i style={{ height: `${value}%` }} /></span>
+              <strong>{measure.format(value)}</strong>
+              <span className="date-track" aria-hidden="true"><i style={{ height: `${value / max * 100}%` }} /></span>
               <small>{dayLabel.format(new Date(row.snapshot_date))}</small>
             </div>
           );
         })}
       </div>
-      {rows.length === 1 && <p>A second published day is needed to compare coverage over time.</p>}
+      {rows.length === 1 && <p>A second published day is needed to compare this metric over time.</p>}
     </div>
   );
 }
