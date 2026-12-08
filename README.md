@@ -1,6 +1,6 @@
 # FairToy Risk Reports
 
-FairToy turns an operational toy catalog, regional labour indicators, and factory inspections into supplier risk, toy exposure, and daily comparison reports.
+FairToy turns the supplied toy catalog into supplier, toy exposure, and daily snapshot reports. Optional regional labour data and factory inspections add evidence to the risk scores.
 
 ## Run locally
 
@@ -21,6 +21,16 @@ docker compose run --rm pipeline
 
 The second command is the batch entry point. Run it again after changing a flag or adding an inspection drop. Use **Refresh** to load the new results.
 
+## App preview
+
+**Portfolio overview.** The supplied catalog contains 50 suppliers, 232 factories and 305 toy variants. Risk stays unknown where evidence is unavailable.
+
+![Portfolio overview using the supplied TRACT catalog](docs/screenshots/overview.jpg)
+
+**Flag scenarios.** Combining Orient Components and Keyuan Works covers 248 distinct toy variants, including 74 linked to both suppliers.
+
+![Two-supplier flag scenario and the exposure breakdown by finisher](docs/screenshots/flag-scenario.jpg)
+
 ## Reports
 
 The overview and supplier pages show published risk and factory evidence. Toy exposure and flag scenarios use candidate sourcing links and count each variant once per scope. The history pages show observed publications. A live supplier flag appears in the reports after a successful batch.
@@ -30,6 +40,15 @@ Exposure is annual units multiplied by shelf price. Estimating financial loss re
 ## Scripts
 
 Run `./scripts/demo.sh` without arguments for the interactive menu. The script runs Python and PostgreSQL through Compose.
+
+![Interactive demo menu captured from ./scripts/demo.sh](docs/screenshots/demo-menu.jpg)
+
+```bash
+./scripts/demo.sh up         # Start FairToy and publish a snapshot
+./scripts/demo.sh show       # Inspect the published date and report output
+./scripts/demo.sh pipeline   # Rebuild the current UTC snapshot
+./scripts/demo.sh test       # Run isolated integration tests
+```
 
 | Command | Purpose |
 | --- | --- |
@@ -53,20 +72,20 @@ Custom drops use `inspection_id,factory_id,inspected_on,outcome`. Use a stable i
 | `WEB_PORT` | `8080` | Browser port on localhost |
 | `DROPS_DIR` | `./drops` | Read-only Compose mount for inspection CSVs |
 | `LABOUR_REFRESH_LIMIT` | `250` | Maximum number of distinct addresses attempted per batch |
-| `DEMO_LABOUR_RATE_LIMIT` | `0` | Set to `1` before starting Compose to simulate HTTP 429 |
+| `LABOUR_API_URL` | Unset | Optional regional provider base URL reachable from the pipeline container |
 
 Compose configures the Python services through `APP_DATABASE_URL`, `LABOUR_API_URL`, `INSPECTION_DIR`, and `WAREHOUSE_PATH`.
 
 ## Starter status and project layout
 
-The available materials were the brief and the supplied sample data in `assignment/toy_data.zip`. This standalone demo provides a PostgreSQL operational schema, synthetic inspection drops, an HTTP labour fixture, and a React reporting surface. The regional observations and inspections are synthetic. See the [decisions](docs/considerations.md) for what carries over when the private FairToy starter is available.
+The runtime seeds PostgreSQL from the six original CSVs in `assignment/toy_data.zip`. The available materials did not include regional labour observations, inspection drops, or the GitLab starter. The default run publishes catalog exposure with unknown risk where evidence is unavailable. Test fixtures run in an isolated database and warehouse. See the [decisions](docs/considerations.md) for how to connect the additional sources.
 
 | Path | Contents |
 | --- | --- |
 | `assignment/` | Original sample data used by the demo |
 | `src/` | Python source adapters, batch, and product API |
 | `src/sql/` | Demo source schema, mart model, and quality checks |
-| `drops/` | Synthetic inspection file with accepted and rejected rows |
+| `drops/` | Empty directory for actual inspection drops when available |
 | `web/` | React report and nginx reverse proxy |
 | `tests/` | Postgres, HTTP, SQLite, and CLI integration tests |
 | `scripts/demo.sh` | Reviewer entry point |

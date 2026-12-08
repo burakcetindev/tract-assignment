@@ -17,7 +17,7 @@ sequenceDiagram
     Batch->>Drops: Read CSVs, hash bytes, normalize and validate
     Batch->>WH: Stage file receipts, accepted visit events, and quarantine
     Batch->>WH: Find due normalized addresses within refresh budget
-    loop Eligible addresses only
+    loop Eligible addresses when a provider is configured
         Batch->>Labour: Lookup address with timeout
         Labour-->>Batch: Evidence, no match, or retryable failure
         Batch->>WH: Update cache state and keep usable evidence on transient errors
@@ -30,13 +30,13 @@ sequenceDiagram
 | Regional labour API | A successful lookup is due after 30 days, a miss after 7 days, and a transient failure on the next UTC day | Retry one short transient failure. Pause on a sustained rate limit or three consecutive failures. Preserve eligible cached evidence when a lookup fails. A definitive miss clears it |
 | Inspection drops | Scan each batch. Arrival and visit dates are independent | Same file hash and same event ID replay safely. Quarantine invalid rows or malformed files. An absent drop for a given day is permitted. An unreadable directory fails the batch |
 
-A provider version older than the cached version leaves the newer evidence in place. Regional evidence expires after 450 days. Inspection files preserve first arrival time and event time. The newest eligible visit wins per factory, with a 365-day window and a conservative same-day severity tie break.
+An unset regional URL skips provider lookups. The shipped drop directory starts empty. A provider version older than the cached version leaves the newer evidence in place. Regional evidence expires after 450 days. Inspection files preserve first arrival time and event time. The newest eligible visit wins per factory, with a 365-day window and a conservative same-day severity tie break.
 
 ## 2. Model and publish
 
 1. Deduplicate expanded sourcing by finisher, toy, and candidate supplier before aggregating. A supplier scenario counts each linked toy variant once, then counts each affected finisher once for the separate order-hold scenario.
 2. Combine area indicators and inspection evidence at factory grain, roll up maximum scores to suppliers, apply operational flags, and derive toy risk from linked supplier scores.
-3. Replace the current UTC day's marts in the same SQLite transaction. Compare source and output counts and toy retail totals, check linkage, and require usable factory evidence.
+3. Replace the current UTC day's marts in the same SQLite transaction. Compare source and output counts and toy retail totals, check linkage, and require usable factory evidence when a regional provider is configured.
 4. Commit successful results together. A failed gate returns a nonzero exit and rolls back both the replacement and evidence changes. Previous dates and the last committed version remain readable.
 
 The quality page reads published batch counts. It distinguishes missing addresses, definitive misses, and unavailable or deferred lookups. A transient lookup can be counted as unavailable while previously cached evidence still scores the factory. Inspection receipts and rejects are cumulative through the selected publication.
