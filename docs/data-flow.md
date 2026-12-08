@@ -66,7 +66,8 @@ sequenceDiagram
 
 | Request | Contract |
 | --- | --- |
-| `GET /api/reports` | Latest snapshot by default. Accepts `date`, `supplier`, `q` for literal toy name or ID or finisher ID search, and one-based `page`. Returns 25 toy rows per page plus totals and up to 30 supplier observations when scoped |
+| `GET /api/reports` | Latest snapshot by default. Accepts `date`, `supplier`, `q` for literal toy name or ID or finisher ID search, and one-based `page`. Returns 25 toy rows per page plus totals. A supplier scope includes up to 30 supplier observations and the factory signals selected for the requested snapshot |
+| `GET /api/scenario` | Accepts a comma-separated `suppliers` list (up to eight distinct IDs), optional `date`, and an optional `finisher` for the toy preview. Computes distinct direct and order-hold exposure at finisher grain. The preview returns up to eight directly linked toys by retail value |
 | `GET /api/history` | Up to 30 observed portfolio days, plus exact toy-variant observations when both `finisher` and `toy` are supplied |
 | `GET /api/flags?supplier=...` | Current operational flag. Used exclusively by the live supplier detail action |
 | `POST /api/flags` | Idempotent set or clear by supplier ID. Does not publish a warehouse snapshot |

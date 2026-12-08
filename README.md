@@ -10,7 +10,7 @@ Requires Docker with Compose. The first run downloads container images and depen
 ./scripts/demo.sh up
 ```
 
-Open [FairToy](http://localhost:8080) for the portfolio overview, supplier directory, searchable toy exposure, snapshot history, and source health. Use the snapshot selector to switch to a previous publication.
+Open [FairToy](http://localhost:8080) for the portfolio overview, supplier directory, searchable toy exposure, multi-supplier flag scenarios, snapshot history, and source health. Use the snapshot selector to switch to a previous publication.
 
 The equivalent Compose commands are:
 
@@ -23,10 +23,11 @@ The second command is the batch entry point. Run it again after changing a flag 
 
 ## What to show in the interview
 
-1. In **Suppliers**, open a supplier and compare **Direct exposure** with **Order-hold exposure**. The first counts linked toy variants once per supplier. The second counts every toy in each affected finisher's assortment once per supplier.
-2. Under **Operational flag**, set a supplier flag and compare live and published status. Run `./scripts/demo.sh pipeline` and refresh. The supplier and its linked toys now score 100. Clear the flag and repeat to restore the evidence-based score.
-3. In **Toy exposure**, search by toy name, toy ID, or finisher, and open an exact variant to see its history. **Snapshot history** also compares published portfolio risk and coverage across days.
-4. Run `./scripts/demo.sh validate` for replay, late delivery, quarantine, and failed-publication checks. Live history starts on the first batch date. The integration suite publishes two observed snapshot dates in a separate test warehouse.
+1. Select a band on the overview chart to filter the priority supplier table. Open a supplier to compare its published score with regional and inspection evidence at each factory.
+2. Open **Flag scenarios** and select additional suppliers. Compare direct exposure to a full order hold, switch between retail value, units, and toy variants, and select a finisher to inspect the linked toys. Both scopes count each toy variant once, including variants shared by several selected suppliers.
+3. Under **Operational flag**, set a supplier flag and compare live and published status. Run `./scripts/demo.sh pipeline` and refresh. The supplier and its linked toys now score 100. Clear the flag and repeat to restore the evidence-based score.
+4. In **Toy exposure**, search by toy name, toy ID, or finisher, and open an exact variant to see its history. **Snapshot history** also compares published portfolio risk and coverage across days.
+5. Run `./scripts/demo.sh validate` for replay, late delivery, quarantine, and failed-publication checks. Live history starts on the first batch date. The integration suite publishes two observed snapshot dates in a separate test warehouse.
 
 Exposure is annual units multiplied by shelf price. Estimating financial loss requires retailer orders, actual margin, order-hold duration, and reliable part sourcing allocations. Scenarios for different suppliers overlap. Scores rank evidence for review and carry no estimated probability.
 

@@ -40,7 +40,7 @@ flowchart LR
 | Operational source | Catalog identity, BOM association, and current editable flags. One repeatable-read snapshot prevents mixed catalog versions during a run |
 | Evidence ingestion | Inspection event identity, quarantine, and address-level cache. Event time, provider refresh time, and observation time remain distinct |
 | Analytical model | Risk rules, candidate sourcing, exposure, and report history. Join grains and integer cents are defined in the [logical model](architecture.md) |
-| Product | Snapshot selection, searchable risk rankings, and read-only history. The flag action writes to the operational source and publication changes only after the next batch |
+| Product | Snapshot selection, searchable risk rankings, factory evidence, read-only scenario comparisons, and history. The flag action writes to the operational source and publication changes only after the next batch |
 
 ## Deployment and failure boundaries
 
