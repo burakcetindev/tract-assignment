@@ -21,15 +21,11 @@ docker compose run --rm pipeline
 
 The second command is the batch entry point. Run it again after changing a flag or adding an inspection drop. Use **Refresh** to load the new results.
 
-## What to show in the interview
+## Reports
 
-1. Select a band on the overview chart to filter the priority supplier table. Open a supplier to compare its published score with regional and inspection evidence at each factory.
-2. Open **Flag scenarios** and select additional suppliers. Compare direct exposure to a full order hold, switch between retail value, units, and toy variants, and select a finisher to inspect the linked toys. Both scopes count each toy variant once, including variants shared by several selected suppliers.
-3. Under **Operational flag**, set a supplier flag and compare live and published status. Run `./scripts/demo.sh pipeline` and refresh. The supplier and its linked toys now score 100. Clear the flag and repeat to restore the evidence-based score.
-4. In **Toy exposure**, search by toy name, toy ID, or finisher, and open an exact variant to see its history. **Snapshot history** also compares published portfolio risk and coverage across days.
-5. Run `./scripts/demo.sh validate` for replay, late delivery, quarantine, and failed-publication checks. Live history starts on the first batch date. The integration suite publishes two observed snapshot dates in a separate test warehouse.
+The overview and supplier pages show published risk and factory evidence. Toy exposure and flag scenarios use candidate sourcing links and count each variant once per scope. The history pages show observed publications. A live supplier flag appears in the reports after a successful batch.
 
-Exposure is annual units multiplied by shelf price. Estimating financial loss requires retailer orders, actual margin, order-hold duration, and reliable part sourcing allocations. Scenarios for different suppliers overlap. Scores rank evidence for review and carry no estimated probability.
+Exposure is annual units multiplied by shelf price. Estimating financial loss requires retailer orders, actual margin, order-hold duration, and reliable part sourcing allocations. Scores rank evidence for review.
 
 ## Scripts
 

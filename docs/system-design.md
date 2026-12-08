@@ -42,6 +42,14 @@ flowchart LR
 | Analytical model | Risk rules, candidate sourcing, exposure, and report history. Join grains and integer cents are defined in the [logical model](architecture.md) |
 | Product | Snapshot selection, searchable risk rankings, factory evidence, read-only scenario comparisons, and history. The flag action writes to the operational source and publication changes only after the next batch |
 
+## Code boundaries
+
+`src/pipeline.py` sequences the source adapters and executes the checked SQL model. `src/warehouse.py` owns the SQLite transaction and file lifecycle on both the read and write paths. `src/reports.py` queries published marts, and the HTTP handler delegates live flag persistence to the Postgres adapter in `src/operational.py`.
+
+The model calculates annual retail value once at toy-variant grain and uses it for both scenario scopes. The publication check independently reconciles the result back to price and units from the source catalog. The combined scenario and its toy preview start from the same deduplicated supply links.
+
+In the frontend, `web/app.jsx` owns navigation and shared selections, `web/api.js` owns requests, and `web/views.jsx` assembles views from the report components.
+
 ## Deployment and failure boundaries
 
 Compose starts PostgreSQL, the seed job, the regional fixture, the Python API, and nginx. The starter substitutes are covered in the [requirements audit](requirements.md#remaining-external-dependency). The warehouse and operational database use separate volumes. Nginx waits for the product API to pass its HTTP health check. Only nginx needs a host port. Localhost is the default binding.
