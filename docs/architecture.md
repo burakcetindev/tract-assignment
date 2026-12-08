@@ -1,20 +1,19 @@
 # Architecture
 
-The batch reads the FairToy catalog from PostgreSQL, resolves factory addresses through a cached HTTP lookup, and loads inspection events from daily CSV drops. The product API reads published SQLite marts. React serves the reports from the same origin through nginx.
+See [System design](system-design.md) for component boundaries and the production-scale plan. The logical model below describes the data a reviewer can trace from source to report.
 
 ```mermaid
-flowchart LR
-    PG[(Operational PostgreSQL)] --> Stage[Consistent source snapshot]
-    Drop[Inspection drops] --> Event[Accepted events and rejects]
-    API[Labour HTTP source] --> Cache[Address lookup cache]
-    Stage --> Model[SQL models and quality gates]
-    Cache --> Model
-    Event --> Model
-    Model --> Marts[(Daily SQLite marts)]
-    Marts --> Product[Product API]
-    Product --> React[React report]
-    React -->|Set or clear flag| Product
-    Product -->|Operational write| PG
+flowchart TD
+    BOM["BOM · toy ID × part ID"] --> BRIDGE["Toy-supplier · date × finisher × toy × supplier"]
+    PART["Part source · part ID × factory"] --> BRIDGE
+    TOY["Toy variant · finisher × toy ID"] --> BRIDGE
+    AREA["Regional observation · address"] --> FACTORY["Factory risk · date × factory"]
+    VISIT["Inspection · visit ID"] --> FACTORY
+    FACTORY --> SUPPLIER["Supplier risk · date × supplier"]
+    FLAGS["Operational flags · supplier"] --> SUPPLIER
+    BRIDGE -->|Aggregate direct and order-hold exposure| SUPPLIER
+    SUPPLIER --> TOYRISK["Toy risk · date × finisher × toy"]
+    BRIDGE --> TOYRISK
 ```
 
 ## Model grains

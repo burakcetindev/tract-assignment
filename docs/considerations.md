@@ -19,7 +19,7 @@ A clear inspection is a point-in-time visit. The regional indicator continues to
 
 One supplier scenario counts each linked finisher/toy once, even if a toy uses several of its parts. A second scenario counts each affected finisher's full catalog once and approximates the potential scope of the retailer order hold. Both values use annual retail shelf value in integer cents. Estimating actual loss needs affected retailer orders, revenue or margin data, hold length, inventory, and substitution options. Summing scenarios would double count overlapping catalogs.
 
-The daily marts track what the platform observed on publication. Same-day runs replace that day's results. A late inspection enters the next successful snapshot, and prior dates retain their previously published values. Mutable catalog history, flags removed between runs, and evidence before ingestion need CDC or an operational event log plus historical source extracts. A report should show coverage and sample sizes alongside score changes before drawing conclusions about improvement.
+The daily marts track what the platform observed on publication. Same-day runs replace that day's results. A late inspection enters the next successful snapshot, and prior dates retain their previously published values. Mutable catalog history, flags removed between runs, and evidence before ingestion need CDC or an operational event log plus historical source extracts. Portfolio, supplier, and toy-variant histories show coverage or counts of unknown evidence alongside scores. The portfolio view does not sum overlapping supplier exposure scenarios. No historical sample reports are manufactured at startup.
 
 ## Scale and operational choices
 
@@ -29,4 +29,4 @@ For production, retain source events and immutable extracts in object storage, i
 
 ## Starter integration
 
-The private GitLab starter was unavailable in the workspace. Its appdb schema, labour endpoint contract, and inspection file headers still need to be verified. Port the mapping in `OperationalSource.stage`, the request and response parsing in `LabourSource`, and the drop normalizer. Keep the product's existing flag mutation and mount the report endpoint in its backend, with its React app calling that endpoint. The current demo exercises these boundaries against local implementations.
+The private GitLab starter was unavailable in the workspace. Its appdb schema, labour endpoint contract, and inspection file headers still need to be verified. Port the mapping in `OperationalSource.stage`, the request and response parsing in `LabourSource`, and the drop normalizer. Keep the product's existing flag mutation and mount the report endpoint in its backend, with its React app calling that endpoint. The current demo exercises these boundaries against local implementations. The [requirements audit](requirements.md) records which parts can be verified without the starter.
