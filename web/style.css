@@ -1,0 +1,21 @@
+:root {
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #17241e;
+  background: #f7faf8;
+}
+main { margin: 0 auto; max-width: 76rem; padding: 2rem 1.25rem 4rem; }
+h1, h2 { line-height: 1.2; margin-bottom: .4rem; }
+section, details { margin-top: 1.5rem; }
+p { margin: .5rem 0 1rem; }
+.controls, form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+form { margin-top: .75rem; }
+button, select { font: inherit; padding: .3rem .6rem; }
+button, summary { cursor: pointer; }
+.table-scroll { overflow: auto; margin: .75rem 0 2rem; }
+table { width: 100%; background: white; border-collapse: collapse; }
+th, td { padding: .65rem .75rem; text-align: left; border-bottom: 1px solid #dae3dc; }
+thead { background: #e6eee8; }
+small { color: #466355; white-space: nowrap; }
+.link { border: 0; background: transparent; padding: 0; text-align: left; color: #135d41; text-decoration: underline; }
+.link[aria-pressed="true"], .flag { font-weight: 700; }
+.flag { color: #8b3519; }
